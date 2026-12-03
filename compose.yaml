@@ -1,0 +1,47 @@
+name: retail-pos
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: retail
+      POSTGRES_PASSWORD: local-demo
+      POSTGRES_DB: warehouse
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/10-databases.sql:ro
+      - ./retail/schema.sql:/docker-entrypoint-initdb.d/20-warehouse.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retail -d warehouse"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  airflow:
+    build: .
+    user: "${AIRFLOW_UID:-50000}:0"
+    command: standalone
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__PARALLELISM: "3"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://retail:local-demo@db/airflow
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES: "1"
+      AIRFLOW__API__PORT: "8080"
+      WAREHOUSE_DSN: postgresql://retail:local-demo@db/warehouse
+      TEST_DSN: postgresql://retail:local-demo@db/retail_tests
+      SNAPSHOT_ROOT: /opt/retail/data/inbox
+    ports:
+      - "127.0.0.1:${RETAIL_PORT:-8080}:8080"
+    volumes:
+      - ./retail:/opt/retail/retail:ro
+      - ./scripts:/opt/retail/scripts:ro
+      - ./tests:/opt/retail/tests:ro
+      - ./dags:/opt/airflow/dags:ro
+      - ./data:/opt/retail/data
+      - airflow_home:/opt/airflow/logs
+volumes:
+  pgdata:
+  airflow_home:
